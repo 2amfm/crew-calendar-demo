@@ -1,0 +1,242 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Crew Calendar – Demo Roster</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif;
+    background: #eef0f4; color: #1c2b4a; padding: 16px;
+  }
+  .wrap { max-width: 1100px; margin: 0 auto; }
+
+  .review {
+    background: #fffbe6; border: 1px solid #e8d98a; border-radius: 10px;
+    padding: 16px 18px; margin-bottom: 20px; font-size: 14.5px; line-height: 1.55;
+  }
+  .review h2 { font-size: 15px; margin-bottom: 8px; color: #6b5900; }
+  .review ol { margin: 8px 0 0 20px; }
+  .review li { margin-bottom: 5px; }
+  .urlrow { display: flex; gap: 8px; margin-top: 10px; flex-wrap: wrap; }
+  .urlrow code {
+    background: #fff; border: 1px solid #d9d2a0; border-radius: 6px;
+    padding: 6px 10px; font-size: 13px; flex: 1; min-width: 220px; overflow-x: auto; white-space: nowrap;
+  }
+  .urlrow button {
+    background: #05164D; color: #fff; border: none; border-radius: 6px;
+    padding: 6px 14px; font-size: 13px; cursor: pointer; font-weight: 600;
+  }
+
+  .roster {
+    background: #fff; border-radius: 10px; overflow: hidden;
+    box-shadow: 0 1px 5px rgba(0,0,0,0.08);
+  }
+  .titlebar {
+    background: #05164D; color: #fff; padding: 12px 16px;
+    display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+  }
+  .titlebar .name { font-weight: 700; font-size: 15px; letter-spacing: 0.2px; }
+  .titlebar .monthsel { display: flex; align-items: center; gap: 8px; font-size: 13px; }
+  .titlebar select {
+    font-size: 14px; padding: 5px 8px; border-radius: 6px; border: 1px solid #cbd3e6;
+    background: #fff; color: #05164D; font-family: inherit;
+  }
+
+  #barScroll { overflow-x: auto; background: #dddddd; }
+  #calendarAndRosterLineContainer {
+    background: #dddddd; border-top: 2px solid #cc0000; width: max-content;
+  }
+  canvas#calendarAndRosterLine { display: block; background: #fff; }
+
+  .hint { padding: 10px 16px; font-size: 12.5px; color: #7a87a8; background: #f7f8fb; }
+  .footer { text-align: center; font-size: 12px; color: #9aa5bd; margin-top: 22px; }
+  @media (prefers-color-scheme: dark) {
+    body { background: #12151c; color: #d7dced; }
+    .roster { background: #1c2130; box-shadow: none; }
+    .hint { background: #171b25; color: #8a94ac; }
+    .review { background: #2a2510; border-color: #5c5322; color: #e6dfae; }
+    .review h2 { color: #d8c76a; }
+    .urlrow code { background: #12151c; border-color: #4a4420; color: #e6dfae; }
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <div class="review">
+    <h2>⚙️ For the App Review team — how to see the extension in action</h2>
+    This static page reproduces the crew-roster day bar. The extension cannot be
+    demonstrated on the real crew portal (login-restricted, confidential), so this
+    demo page stands in for it, exactly as allowed under Guideline 2.1(a).
+    <ol>
+      <li>Open Safari settings → Extensions → enable <b>Crew Calendar</b> and allow it on this website.</li>
+      <li>Open the extension settings (puzzle icon 🧩 → Crew Calendar → Einstellungen).</li>
+      <li>Set the <b>target URL</b> to this page's address (shown below), and add the demo calendar URL as a calendar source. Optionally pick a federal state for public holidays.</li>
+      <li>Reload this page — a colored strip with event dots appears above the day bar. Tap a day to see event details.</li>
+    </ol>
+    <div class="urlrow">
+      <code id="thisUrl">…</code>
+      <button onclick="copyText('thisUrl')">Copy page URL</button>
+    </div>
+    <div class="urlrow">
+      <code id="icsUrl">…</code>
+      <button onclick="copyText('icsUrl')">Copy calendar URL</button>
+    </div>
+  </div>
+
+  <div class="roster">
+    <div class="titlebar">
+      <span class="name">Crew Calendar — Demo Roster (sample data)</span>
+      <span class="monthsel">
+        <label for="sel_month">Monat:</label>
+        <select id="sel_month"></select>
+      </span>
+    </div>
+    <div id="barScroll">
+      <div id="calendarAndRosterLineContainer">
+        <canvas id="calendarAndRosterLine" width="650" height="92">
+          This browser does not support the canvas HTML5 element.
+        </canvas>
+      </div>
+    </div>
+    <div class="hint">
+      This is a simulated roster bar with no real data. The Crew Calendar extension
+      draws its calendar overlay on top of it, just as it does on the real crew tool.
+    </div>
+  </div>
+
+  <p class="footer">Crew Calendar · Demo page for App Review · No real roster data is shown.</p>
+</div>
+
+<script>
+  // ── CRA layout formula (replicated so the extension reads exact geometry) ──
+  // a = clamp(innerWidth, 800..1100); DayWidth = floor(23a/880); LeftPartWidth = floor(10a/880)
+  var DayWidth = 20;
+  var LeftPartWidth = 9;
+  var TOTAL_COLUMNS = 32;
+
+  var MONTHS_DE = ['Januar','Februar','März','April','Mai','Juni','Juli','August','September','Oktober','November','Dezember'];
+  var DOW_DE = ['So','Mo','Di','Mi','Do','Fr','Sa'];
+
+  var canvas = document.getElementById('calendarAndRosterLine');
+  var sel = document.getElementById('sel_month');
+
+  // Build a month dropdown spanning current month ±6
+  var now = new Date();
+  var baseYear = now.getFullYear(), baseMonth = now.getMonth(); // 0-based
+  for (var i = -3; i <= 9; i++) {
+    var d = new Date(baseYear, baseMonth + i, 1);
+    var opt = document.createElement('option');
+    opt.value = d.getFullYear() + '-' + (d.getMonth() + 1);
+    opt.text = MONTHS_DE[d.getMonth()] + ' ' + d.getFullYear();
+    if (i === 0) opt.selected = true;
+    sel.appendChild(opt);
+  }
+
+  function computeGeometry() {
+    var a = Math.min(Math.max(window.innerWidth - 24, 800), 1100);
+    DayWidth = Math.floor(23 * a / 880);
+    LeftPartWidth = Math.floor(10 * a / 880);
+  }
+
+  function selectedMonthYear() {
+    var parts = sel.value.split('-');
+    return { year: parseInt(parts[0], 10), month: parseInt(parts[1], 10) }; // month 1-based
+  }
+
+  function drawBar() {
+    computeGeometry();
+    var my = selectedMonthYear();
+    var year = my.year, month = my.month; // month 1-based
+    var daysInMonth = new Date(year, month, 0).getDate();
+
+    var width = TOTAL_COLUMNS * DayWidth + LeftPartWidth + 1;
+    var dateRowH = 44;
+    var rosterRows = 2, rosterH = 22;
+    var height = dateRowH + rosterRows * rosterH;
+
+    canvas.width = width;   // backing pixels = CSS pixels (no scaling)
+    canvas.height = height;
+
+    var ctx = canvas.getContext('2d');
+    ctx.clearRect(0, 0, width, height);
+
+    // Left label strip (grey)
+    ctx.fillStyle = '#dddddd';
+    ctx.fillRect(0, 0, LeftPartWidth, height);
+
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+
+    for (var col = 0; col < TOTAL_COLUMNS; col++) {
+      var x = col * DayWidth + LeftPartWidth;
+      var dayNum = col + 1;
+      var inMonth = dayNum <= daysInMonth;
+      var date = new Date(year, month - 1, dayNum);
+      var dow = date.getDay();
+
+      // Cell background
+      var bg = '#ffffff';
+      if (!inMonth) bg = '#e6e6e6';           // overflow into next month
+      else if (dow === 0) bg = '#cfcfcf';       // sunday
+      else if (dow === 6) bg = '#ededed';       // saturday
+      ctx.fillStyle = bg;
+      ctx.fillRect(x, 0, DayWidth, dateRowH);
+
+      // Vertical grid line on the LEFT edge of each cell (dark, matches extension)
+      ctx.fillStyle = '#000000';
+      ctx.fillRect(x, 0, 1, height);
+
+      // Day name + number
+      if (inMonth) {
+        var label = DOW_DE[dow];
+        ctx.fillStyle = (dow === 0) ? '#333' : '#555';
+        ctx.font = 'bold 10px Arial';
+        ctx.fillText(label, x + DayWidth / 2, 13);
+        ctx.fillStyle = '#111';
+        ctx.font = 'bold 13px Arial';
+        ctx.fillText(String(dayNum), x + DayWidth / 2, 31);
+      } else {
+        ctx.fillStyle = '#999';
+        ctx.font = '11px Arial';
+        ctx.fillText(String(dayNum - daysInMonth), x + DayWidth / 2, 22);
+      }
+
+      // Roster row cell separators (lighter)
+      ctx.fillStyle = '#e2e2e2';
+      ctx.fillRect(x, dateRowH, DayWidth, height - dateRowH);
+      ctx.fillStyle = '#cfcfcf';
+      ctx.fillRect(x, dateRowH, 1, height - dateRowH);
+    }
+
+    // Right closing line
+    var right = TOTAL_COLUMNS * DayWidth + LeftPartWidth;
+    ctx.fillStyle = '#000000';
+    ctx.fillRect(right, 0, 1, height);
+
+    // Horizontal separators for roster rows
+    ctx.fillStyle = '#bbbbbb';
+    ctx.fillRect(LeftPartWidth, dateRowH, width - LeftPartWidth, 1);
+    for (var r = 1; r < rosterRows; r++) {
+      ctx.fillRect(LeftPartWidth, dateRowH + r * rosterH, width - LeftPartWidth, 1);
+    }
+  }
+
+  sel.addEventListener('change', drawBar);
+  window.addEventListener('resize', drawBar);
+  drawBar();
+
+  // Show URLs for the reviewer
+  document.getElementById('thisUrl').textContent = window.location.href.split('#')[0];
+  var icsHref = new URL('demo.ics', window.location.href).href;
+  document.getElementById('icsUrl').textContent = icsHref;
+
+  function copyText(id) {
+    var t = document.getElementById(id).textContent;
+    if (navigator.clipboard) navigator.clipboard.writeText(t);
+  }
+</script>
+</body>
+</html>
